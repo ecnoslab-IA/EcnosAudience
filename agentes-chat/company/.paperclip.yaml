@@ -1,0 +1,29 @@
+schema: paperclip/v1
+agents:
+  auditor-comercial:
+    role: qa
+    adapter:
+      type: antigravity
+      config:
+        model: gemini-4-hydrogen-high
+        effort: high
+    budgetMonthlyCents: 0
+  followup-resgate:
+    role: general
+    adapter:
+      type: antigravity
+      config:
+        model: gemini-4-hydrogen-high
+        effort: high
+    budgetMonthlyCents: 0
+routines:
+  auditoria-qua-sab-23h:
+    triggers:
+      - kind: schedule
+        cronExpression: "0 23 * * 3,6"
+        timezone: America/Sao_Paulo
+  followup-qua-sab-23h30:
+    triggers:
+      - kind: schedule
+        cronExpression: "30 23 * * 3,6"
+        timezone: America/Sao_Paulo

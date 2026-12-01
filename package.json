@@ -1,0 +1,30 @@
+{
+  "name": "ecnos-audience",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "EcnosAudience MVP — Coleta passiva Evolution, blacklist, transcrição de áudio e auditoria de taxa de execução.",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "transcribe": "tsx src/cli/transcribe-pending.ts",
+    "sync": "tsx src/cli/sync-evolution.ts",
+    "collect": "tsx src/cli/collect-audit.ts",
+    "clients": "tsx src/cli/list-clients.ts",
+    "publish:audit": "tsx src/cli/publish-audit.ts",
+    "publish:followup": "tsx src/cli/publish-followup.ts",
+    "user:create": "tsx src/cli/create-desktop-user.ts",
+    "release:publish": "tsx src/cli/publish-release.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/**/*.test.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
