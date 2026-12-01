@@ -254,3 +254,102 @@ export function computeBrtCivilWindowStart(now: Date, days: number): Date {
     Date.UTC(brtNow.getUTCFullYear(), brtNow.getUTCMonth(), brtNow.getUTCDate(), 0, 0, 0, 0) + BRT_OFFSET_MS
   return new Date(startOfTodayBrtUtcMs - (safeDays - 1) * 86_400_000)
 }
+
+export type AcquisitionChannel = 'instagram_ads' | 'facebook_ads' | 'organico'
+
+/**
+ * Distingue Instagram Ads vs Facebook Ads vs Orgânico a partir do `lead_source` e `ad_context`.
+ */
+export function resolveAcquisitionChannel(
+  leadSource: string | null | undefined,
+  adContext: Record<string, unknown> | null | undefined,
+): AcquisitionChannel {
+  if (leadSource === 'meta_ads') {
+    const rawHints = [
+      adContext?.sourceUrl,
+      adContext?.mediaUrl,
+      adContext?.sourceType,
+    ]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .join(' ')
+
+    return /instagram\.com|ig_ads/i.test(rawHints) ? 'instagram_ads' : 'facebook_ads'
+  }
+  return 'organico'
+}
+
+/**
+ * Considera que a conversa "fluiu" quando houve diálogo real além da 1ª saudação automática:
+ * >= 2 mensagens do lead OU pelo menos 1 mensagem do lead após a 1ª resposta da empresa.
+ */
+export function didConversationFlow(
+  messages: { fromMe: boolean; text?: string | null }[],
+): boolean {
+  let inboundCount = 0
+  let seenOutbound = false
+  for (const m of messages) {
+    if (m.fromMe) {
+      seenOutbound = true
+    } else {
+      inboundCount += 1
+      if (inboundCount >= 2 || seenOutbound) return true
+    }
+  }
+  return false
+}
+
+export type DailyEntryBucket = {
+  dateKey: string
+  label: string
+  instagramAds: number
+  facebookAds: number
+  organic: number
+  total: number
+}
+
+function toBrtDateKey(date: Date): { key: string; label: string } {
+  const BRT_OFFSET_MS = 3 * 3_600_000
+  const brt = new Date(date.getTime() - BRT_OFFSET_MS)
+  const y = brt.getUTCFullYear()
+  const m = String(brt.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(brt.getUTCDate()).padStart(2, '0')
+  return { key: `${y}-${m}-${d}`, label: `${d}/${m}` }
+}
+
+export function computeDailyEntriesBrt(
+  conversations: { entryAt: string | null; channel: AcquisitionChannel }[],
+  sinceDate: Date,
+  now: Date = new Date(),
+): DailyEntryBucket[] {
+  const buckets = new Map<string, DailyEntryBucket>()
+  const startDay = computeBrtCivilWindowStart(sinceDate, 1)
+  const endDay = computeBrtCivilWindowStart(now, 1)
+
+  for (let ms = startDay.getTime(); ms <= endDay.getTime(); ms += 86_400_000) {
+    const { key, label } = toBrtDateKey(new Date(ms))
+    buckets.set(key, {
+      dateKey: key,
+      label,
+      instagramAds: 0,
+      facebookAds: 0,
+      organic: 0,
+      total: 0,
+    })
+  }
+
+  for (const conv of conversations) {
+    if (!conv.entryAt) continue
+    const ts = Date.parse(conv.entryAt)
+    if (!Number.isFinite(ts)) continue
+    const { key } = toBrtDateKey(new Date(ts))
+    const bucket = buckets.get(key)
+    if (!bucket) continue
+
+    if (conv.channel === 'instagram_ads') bucket.instagramAds += 1
+    else if (conv.channel === 'facebook_ads') bucket.facebookAds += 1
+    else bucket.organic += 1
+    bucket.total += 1
+  }
+
+  return [...buckets.values()]
+}

@@ -1,6 +1,6 @@
 {
   "name": "ecnos-audience-desktop",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "author": "EcnosAudience",
   "description": "EcnosAudience Desktop — Painel multi-tenant de Auditoria Comercial, Follow-up Passivo, Briefing, LGPD e Conexão QR Code.",

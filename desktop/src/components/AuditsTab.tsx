@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, Clock, Download, Eye, EyeOff, FileText, ShieldAlert } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { formatDateTimeBr, maskPhonesInText } from '../lib/format'
-import type { AuditRecommendationRow, AuditReportRow, ClientRecord } from '../lib/types'
+import type {
+  AuditRecommendationRow,
+  AuditReportRow,
+  ClientRecord,
+  ExecutiveReportData,
+} from '../lib/types'
+import { ExecutiveReportView } from './ExecutiveReportView'
 
 type Props = {
   client: ClientRecord
@@ -16,6 +22,12 @@ const STATUS_BADGES: Record<string, string> = {
   aplicada: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   resolvida: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   ignorada: 'bg-rose-50 text-rose-800 border-rose-200',
+}
+
+function isExecutiveReportData(val: unknown): val is ExecutiveReportData {
+  if (!val || typeof val !== 'object') return false
+  const obj = val as Record<string, unknown>
+  return Boolean(obj.kpis && Array.isArray(obj.dailyEntries) && Array.isArray(obj.leadDetails))
 }
 
 export function AuditsTab({ client, userId, onExportPdf }: Props) {
@@ -58,10 +70,15 @@ export function AuditsTab({ client, userId, onExportPdf }: Props) {
   }, [client.id])
 
   const selected = reports.find(r => r.id === selectedId) ?? reports[0] ?? null
+  const executiveData = selected
+    ? isExecutiveReportData(selected.highlights?.executiveReport)
+      ? selected.highlights.executiveReport
+      : null
+    : null
 
   async function handlePdf() {
     const filename = selected
-      ? `boletim-${client.slug}-${selected.period_type}-${selected.created_at.slice(0, 10)}.pdf`
+      ? `relatorio-${client.slug}-${selected.period_type}-${selected.created_at.slice(0, 10)}.pdf`
       : `auditorias-${client.slug}.pdf`
     await onExportPdf(filename)
     await supabase.from('lgpd_audit_logs').insert({
@@ -74,15 +91,15 @@ export function AuditsTab({ client, userId, onExportPdf }: Props) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
-          <h2 className="text-xl font-semibold text-slate-900">Auditorias & Boletins Comerciais</h2>
+          <h2 className="text-xl font-semibold text-slate-900">Auditorias & Relatório Executivo PDF</h2>
           <p className="text-sm text-slate-500">
-            Ciclos de Quarta (Seg–Qua) e Sábado (Qui–Sáb) com controle anti-repetição de recomendações.
+            Ciclos de Quarta (Seg–Qua) e Sábado (Qui–Sáb) com funil, motivos de perda e memória anti-repetição.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 no-print">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMaskPhones(v => !v)}
@@ -98,7 +115,7 @@ export function AuditsTab({ client, userId, onExportPdf }: Props) {
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Baixar PDF do Boletim
+            Baixar PDF do Relatório
           </button>
         </div>
       </div>
@@ -111,7 +128,7 @@ export function AuditsTab({ client, userId, onExportPdf }: Props) {
               key={r.id}
               type="button"
               onClick={() => setSelectedId(r.id)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer tabular-nums ${
                 selected?.id === r.id
                   ? 'bg-slate-900 text-white border-slate-900'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -123,42 +140,59 @@ export function AuditsTab({ client, userId, onExportPdf }: Props) {
         </div>
       )}
 
-      {/* Conteúdo do boletim */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 print-clean">
-        {loading ? (
-          <p className="text-sm text-slate-400">Carregando relatórios...</p>
-        ) : !selected ? (
-          <div className="py-10 text-center text-slate-500">
-            <FileText className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-            <p className="text-sm font-medium text-slate-700">Nenhum boletim publicado ainda para {client.name}.</p>
-            <p className="text-xs mt-1">
-              As auditorias rodam automaticamente às Quartas e Sábados às 23:00 BRT.
-            </p>
+      {/* Relatório Executivo ou Fallback Markdown */}
+      {loading ? (
+        <div className="space-y-4">
+          <div className="h-24 rounded-xl bg-slate-200/70 animate-pulse" />
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            {[1, 2, 3, 4, 5].map(n => (
+              <div key={n} className="h-24 rounded-xl bg-slate-200/70 animate-pulse" />
+            ))}
           </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
-              <div>
-                <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold uppercase text-slate-700">
-                  Boletim {selected.period_type}
-                </span>
-                <h3 className="mt-1 text-lg font-semibold text-slate-900">{client.name}</h3>
-              </div>
-              <div className="text-xs text-slate-500 text-right">
-                <div>Período: {formatDateTimeBr(selected.period_start)} até {formatDateTimeBr(selected.period_end)}</div>
-                <div>Gerado em: {formatDateTimeBr(selected.created_at)}</div>
-              </div>
+          <div className="h-56 rounded-xl bg-slate-200/70 animate-pulse" />
+        </div>
+      ) : !selected ? (
+        <div className="rounded-xl border border-slate-200 bg-white py-12 text-center text-slate-500">
+          <FileText className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+          <p className="text-sm font-medium text-slate-700">Nenhum boletim publicado ainda para {client.name}.</p>
+          <p className="text-xs mt-1">
+            As auditorias rodam automaticamente às Quartas e Sábados às 23:00 BRT.
+          </p>
+        </div>
+      ) : executiveData ? (
+        <ExecutiveReportView
+          clientName={client.name}
+          periodStart={selected.period_start}
+          periodEnd={selected.period_end}
+          createdAt={selected.created_at}
+          data={executiveData}
+          maskPhones={maskPhones}
+        />
+      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 print-clean space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+            <div>
+              <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold uppercase text-slate-700">
+                Boletim {selected.period_type}
+              </span>
+              <h3 className="mt-1 text-lg font-semibold text-slate-900">{client.name}</h3>
             </div>
-
-            <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800">
-              {maskPhonesInText(selected.markdown_content, maskPhones)}
-            </pre>
+            <div className="text-xs text-slate-500 text-right tabular-nums">
+              <div>
+                Período: {formatDateTimeBr(selected.period_start)} até {formatDateTimeBr(selected.period_end)}
+              </div>
+              <div>Gerado em: {formatDateTimeBr(selected.created_at)}</div>
+            </div>
           </div>
-        )}
-      </div>
+
+          <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800">
+            {maskPhonesInText(selected.markdown_content, maskPhones)}
+          </pre>
+        </div>
+      )}
 
       {/* Memória Anti-Repetição (Recomendações) */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 print-clean">
+      <div className="rounded-xl border border-slate-200 bg-white p-6 print-clean no-print">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
@@ -191,7 +225,7 @@ export function AuditsTab({ client, userId, onExportPdf }: Props) {
                     </span>
                   </div>
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize tabular-nums ${
                       STATUS_BADGES[rec.status] ?? 'bg-slate-100 text-slate-700'
                     }`}
                   >

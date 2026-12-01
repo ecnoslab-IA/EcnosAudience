@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import {
   computeBrtCivilWindowStart,
   computeConversationMetrics,
+  computeDailyEntriesBrt,
+  didConversationFlow,
   evaluateFollowupExecution,
+  resolveAcquisitionChannel,
   type DeliveredFollowupItem,
   type MinimalMessage,
 } from './execution-metrics.js'
@@ -127,4 +130,46 @@ test('computeBrtCivilWindowStart maps Wed 23:00 BRT to Mon 00:00 BRT and Sat 23:
   // Sábado 2026-12-05 23:00:00-03:00 -> Quinta 2026-12-03 00:00:00-03:00 (03:00Z)
   const satNight = new Date('2026-12-05T23:00:00-03:00')
   assert.equal(computeBrtCivilWindowStart(satNight, 3).toISOString(), '2026-12-03T03:00:00.000Z')
+})
+
+test('resolveAcquisitionChannel distinguishes Instagram Ads, Facebook Ads, and Organic', () => {
+  assert.equal(
+    resolveAcquisitionChannel('meta_ads', { sourceUrl: 'https://www.instagram.com/p/DgG9Bf3MVGC/' }),
+    'instagram_ads',
+  )
+  assert.equal(
+    resolveAcquisitionChannel('meta_ads', { sourceUrl: 'https://fb.me/6R2nQl1aK' }),
+    'facebook_ads',
+  )
+  assert.equal(resolveAcquisitionChannel('organico', null), 'organico')
+})
+
+test('didConversationFlow detects real two-way dialogue beyond 1st greeting', () => {
+  assert.equal(didConversationFlow([{ fromMe: false }, { fromMe: true }]), false)
+  assert.equal(didConversationFlow([{ fromMe: false }, { fromMe: false }, { fromMe: true }]), true)
+  assert.equal(didConversationFlow([{ fromMe: false }, { fromMe: true }, { fromMe: false }]), true)
+})
+
+test('computeDailyEntriesBrt groups stacked entries by BRT civil date', () => {
+  const since = new Date('2026-11-30T03:00:00.000Z') // 30/11 00:00 BRT
+  const now = new Date('2026-12-02T23:00:00-03:00') // 02/12 23:00 BRT
+  const daily = computeDailyEntriesBrt(
+    [
+      { entryAt: '2026-11-30T14:00:00-03:00', channel: 'instagram_ads' },
+      { entryAt: '2026-11-30T18:00:00-03:00', channel: 'facebook_ads' },
+      { entryAt: '2026-12-02T09:00:00-03:00', channel: 'organico' },
+    ],
+    since,
+    now,
+  )
+
+  assert.equal(daily.length, 3)
+  assert.deepEqual(
+    daily.map(d => ({ label: d.label, ig: d.instagramAds, fb: d.facebookAds, org: d.organic, total: d.total })),
+    [
+      { label: '30/11', ig: 1, fb: 1, org: 0, total: 2 },
+      { label: '01/12', ig: 0, fb: 0, org: 0, total: 0 },
+      { label: '02/12', ig: 0, fb: 0, org: 1, total: 1 },
+    ],
+  )
 })

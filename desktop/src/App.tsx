@@ -33,7 +33,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const [loadingWorkspace, setLoadingWorkspace] = useState(false)
   const [pdfToast, setPdfToast] = useState<string | null>(null)
-  const [appVersion, setAppVersion] = useState<string>('1.0.3')
+  const [appVersion, setAppVersion] = useState<string>('1.0.4')
   const [updateState, setUpdateState] = useState<UpdateStatus>({ status: 'idle' })
   const [manualCheckHint, setManualCheckHint] = useState<string | null>(null)
 

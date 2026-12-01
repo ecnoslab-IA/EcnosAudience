@@ -15,7 +15,11 @@ import { transcribePendingAudios, type TranscriptionRunSummary } from '../transc
 import {
   computeBrtCivilWindowStart,
   computeConversationMetrics,
+  computeDailyEntriesBrt,
+  didConversationFlow,
   evaluateFollowupExecution,
+  resolveAcquisitionChannel,
+  type AcquisitionChannel,
   type DeliveredFollowupItem,
   type MinimalMessage,
 } from './execution-metrics.js'
@@ -310,19 +314,35 @@ export async function collectClientAuditData(
     }
   }
 
-  // 4. Métricas objetivas das conversas da janela (volume por origem Meta Ads vs Orgânico)
+  // 4. Métricas objetivas das conversas da janela (volume por origem Instagram Ads vs Facebook Ads vs Orgânico)
   const sinceMs = sinceDate.getTime()
-  const metaAdsCount = conversations.filter(c => c.lead_source === 'meta_ads').length
+  const convChannels = new Map<string, AcquisitionChannel>(
+    conversations.map(c => [c.id, resolveAcquisitionChannel(c.lead_source, c.ad_context)]),
+  )
+  const instagramAdsCount = conversations.filter(c => convChannels.get(c.id) === 'instagram_ads').length
+  const facebookAdsCount = conversations.filter(c => convChannels.get(c.id) === 'facebook_ads').length
+  const metaAdsCount = instagramAdsCount + facebookAdsCount
   const newContactsInWindow = conversations.filter(
     c => c.first_inbound_at && Date.parse(c.first_inbound_at) >= sinceMs,
   ).length
   const contactsBySource = {
     totalContactsInWindow: conversations.length,
     metaAds: metaAdsCount,
+    instagramAds: instagramAdsCount,
+    facebookAds: facebookAdsCount,
     organicOrOther: conversations.length - metaAdsCount,
     newContactsInWindow,
     returningContactsInWindow: Math.max(0, conversations.length - newContactsInWindow),
   }
+
+  const dailyEntries = computeDailyEntriesBrt(
+    conversations.map(c => ({
+      entryAt: c.first_inbound_at ?? c.last_message_at,
+      channel: convChannels.get(c.id) ?? 'organico',
+    })),
+    sinceDate,
+    now,
+  )
 
   const conversationMetrics = computeConversationMetrics(
     conversations.map(c => ({
@@ -342,11 +362,15 @@ export async function collectClientAuditData(
     phoneE164: string | null
     waLink: string | null
     leadSource: string
+    acquisitionChannel: AcquisitionChannel
+    conversationFlowed: boolean
     adContext: Record<string, unknown> | null
     isCommercialLead: boolean | null
     temperature: string | null
     funnelStage: string | null
     contactStatus: string
+    firstInboundAt: string | null
+    firstResponseAt: string | null
     hoursSinceLastInbound: number | null
     lastMessageAt: string | null
     messagesInWindowCount: number
@@ -357,6 +381,12 @@ export async function collectClientAuditData(
       occurredAt: string
     }[]
   }[] = []
+
+  const channelEngagementMap: Record<AcquisitionChannel, { total: number; flowed: number; ratePct: number }> = {
+    instagram_ads: { total: 0, flowed: 0, ratePct: 0 },
+    facebook_ads: { total: 0, flowed: 0, ratePct: 0 },
+    organico: { total: 0, flowed: 0, ratePct: 0 },
+  }
 
   if (shouldAudit && conversations.length > 0) {
     for (const conv of conversations) {
@@ -377,17 +407,26 @@ export async function collectClientAuditData(
         ? Math.round(((now.getTime() - lastInMs) / 3_600_000) * 10) / 10
         : null
 
+      const acquisitionChannel = convChannels.get(conv.id) ?? 'organico'
+      const conversationFlowed = didConversationFlow(ordered.map(m => ({ fromMe: m.from_me })))
+      channelEngagementMap[acquisitionChannel].total += 1
+      if (conversationFlowed) channelEngagementMap[acquisitionChannel].flowed += 1
+
       detailedConversations.push({
         conversationId: conv.id,
         contactName: conv.contact_name,
         phoneE164: conv.phone_e164,
         waLink: buildWaLink(conv.phone_e164),
         leadSource: conv.lead_source ?? 'organico',
+        acquisitionChannel,
+        conversationFlowed,
         adContext: conv.ad_context ?? null,
         isCommercialLead: conv.is_commercial_lead,
         temperature: conv.temperature,
         funnelStage: conv.funnel_stage,
         contactStatus: conv.contact_status,
+        firstInboundAt: conv.first_inbound_at,
+        firstResponseAt: conv.first_response_at,
         hoursSinceLastInbound,
         lastMessageAt: conv.last_message_at,
         messagesInWindowCount,
@@ -404,6 +443,11 @@ export async function collectClientAuditData(
         })),
       })
     }
+  }
+
+  for (const ch of ['instagram_ads', 'facebook_ads', 'organico'] as const) {
+    const entry = channelEngagementMap[ch]
+    entry.ratePct = entry.total > 0 ? Math.round((entry.flowed / entry.total) * 1000) / 10 : 0
   }
 
   return {
@@ -426,6 +470,8 @@ export async function collectClientAuditData(
     transcription,
     instanceHealth,
     contactsBySource,
+    dailyEntries,
+    channelEngagement: channelEngagementMap,
     conversationMetrics,
     executionAudit: {
       overall: executionAudit.overall,

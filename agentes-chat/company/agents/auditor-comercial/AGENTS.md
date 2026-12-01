@@ -56,16 +56,28 @@ Analise o JSON `outputs/<slug>-audit.json` cobrindo obrigatoriamente **6 dimens�
    - `temperature`: `quente` | `morno` | `frio` | `descartado`
    - `funnelStage`: etapa real do funil daquela operação.
 
-## Passo 4 — Publicar Auditoria, Recomendações e Boletim
+## Passo 4 — Publicar Auditoria, Recomendações e Relatório Executivo Visual
 Grave `outputs/<slug>-audit-result.json` contendo:
 - `period_type`: `"semanal"` (sábado) ou `"diario"` (quarta)
 - `period_start`, `period_end`
 - `metrics`: `{ contactsBySource, avgFirstResponseMinutes, unansweredCount, staleLeads24hCount, executionRate, reengagementRate, attendanceVerdictCounts: { correto, parcial, errado }, businessObjective }`
 - `objections`: objeções literais dos últimos 3 dias
-- `highlights`: `{ bottlenecks, scriptImprovements, lostOpportunity, modelAttendance, priorityFollowupConversationIds }`
-- `conversationUpdates`: classificações por conversa
+- `highlights`:
+  - `bottlenecks`, `scriptImprovements`, `lostOpportunity`, `modelAttendance`, `priorityFollowupConversationIds`
+  - `executiveReport`: objeto estruturado que alimenta o Relatório Executivo e o PDF no App Desktop:
+    - `subtitle`: ex. `"Análise de Aquisição, Conversas e Motivos de Não Fechamento"`
+    - `analyzedChannelLabel`: número e instância analisada (ex. `"(62) 9697-0282 (business)"`)
+    - `kpis`: `{ totalContacts, totalContactsDetail, metaAdsCount, metaAdsDetail, flowedCount, flowedDetail, showedInterestCount, showedInterestDetail, convertedCount, convertedDetail }`
+    - `dailyEntries`: array `{ label, instagramAds, facebookAds, organic, total }` (do coletor)
+    - `funnel`: array de 4 etapas `{ step, label, count, detail, color }` (`1. Entraram em contato`, `2. Fluiu conversa`, `3. Teve interesse`, `4. Agendou / Converteu`)
+    - `channelEngagement`: array `{ channel, label, total, flowed, ratePct }` (`Instagram Ads`, `Facebook Ads`, `Entrada Direta`)
+    - `outcomes`: array ordenado `{ label, count, pct, color }` (ex. *Sem resposta após 1ª mensagem*, *Distância / Localização*, *Valor / Orçamento*, *Agenda / Rotina / Adiou*, *Em atendimento ativo*, etc.)
+    - `bottleneckXray`: `{ title, bullets: [{ label, text }] }` (Raio-X do principal gargalo citando casos reais da janela)
+    - `diagnostics`: array com exatamente **4 recomendações práticas** `{ number, title, body }` (alinhadas ao anti-repetição)
+    - `leadDetails`: lista em **ordem cronológica** de cada contato comercial `{ index, entryAt, contactName, phoneOrLid, origin, funnelStage, reason, interestDetail, summary, nextAction }`
+- `conversationUpdates`: classificações por conversa (`isCommercialLead: false` para números internos de alerta/sistema)
 - `recommendations`: atualizações de status de `previousRecommendations` + eventuais recomendações novas (cada uma com `slugKey` estável, `category`, `title`, `recommendation`, `status`, `evidenceNotes`)
-- `markdown_content`: Boletim executivo direto ao ponto (Contatos Meta Ads vs Orgânico, Objetivo & Necessidade dos Leads, Condução Correta vs Errada, Gargalos + Scripts Novos, Acompanhamento de Recomendações Anteriores, Taxa de Execução + 1 oportunidade perdida e 1 atendimento modelo).
+- `markdown_content`: versão Markdown completa do mesmo Boletim Executivo.
 
 Publique no Supabase isolado por cliente:
 ```bash
