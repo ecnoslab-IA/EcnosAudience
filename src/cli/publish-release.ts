@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { access, readFile } from 'node:fs/promises'
+import { access, copyFile, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const GITHUB_OWNER = 'ecnoslab-IA'
@@ -60,12 +60,22 @@ async function main() {
   const tag = `v${version}`
 
   const setupFilePath = path.join(RELEASE_DIR, setupPath)
-  const blockmapFilePath = `${setupFilePath}.blockmap`
-  const portableFilePath = path.join(RELEASE_DIR, `EcnosAudience ${version}.exe`)
-
+  const spaceSetupPath = path.join(RELEASE_DIR, setupPath.replace(/-/g, ' '))
   if (!(await fileExists(setupFilePath))) {
-    throw new Error(`Instalador não encontrado: ${setupFilePath}`)
+    if (await fileExists(spaceSetupPath)) {
+      await copyFile(spaceSetupPath, setupFilePath)
+    } else {
+      throw new Error(`Instalador não encontrado: ${setupFilePath}`)
+    }
   }
+
+  const blockmapFilePath = `${setupFilePath}.blockmap`
+  const spaceBlockmapPath = `${spaceSetupPath}.blockmap`
+  if (!(await fileExists(blockmapFilePath)) && (await fileExists(spaceBlockmapPath))) {
+    await copyFile(spaceBlockmapPath, blockmapFilePath)
+  }
+
+  const portableFilePath = path.join(RELEASE_DIR, `EcnosAudience ${version}.exe`)
 
   const assets: string[] = [latestYmlPath, setupFilePath]
   if (await fileExists(blockmapFilePath)) assets.push(blockmapFilePath)
@@ -111,7 +121,7 @@ async function main() {
         assets: assets.map(a => path.basename(a)),
         releaseUrl: `${releaseBase}/tag/${tag}`,
         latestYmlUrl: `${releaseBase}/latest/download/latest.yml`,
-        setupDownloadUrl: `${releaseBase}/download/${tag}/${encodeURIComponent(setupPath).replace(/%20/g, '.')}`,
+        setupDownloadUrl: `${releaseBase}/download/${tag}/${setupPath}`,
       },
       null,
       2,
