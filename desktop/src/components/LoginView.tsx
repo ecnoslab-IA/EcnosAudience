@@ -1,9 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { Lock, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Lock, ShieldCheck } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import ecnosIcon from '../assets/ecnos-icone.png'
 
-export function LoginView() {
+interface LoginViewProps {
+  onBackToLanding?: () => void
+}
+
+export function LoginView({ onBackToLanding }: LoginViewProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -24,8 +28,20 @@ export function LoginView() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm p-8">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F7F6F2] px-4">
+      <div className="w-full max-w-md">
+        {onBackToLanding && (
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="pressable mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#525B6C] hover:text-[#0B1220] cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Voltar para a apresentação</span>
+          </button>
+        )}
+
+        <div className="w-full bg-white border border-[#0B1220]/12 rounded-2xl shadow-sm p-8">
         <div className="flex items-center gap-3 mb-6">
           <img
             src={ecnosIcon}
@@ -73,7 +89,7 @@ export function LoginView() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-slate-900 text-white py-2.5 text-sm font-medium hover:bg-slate-800 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+            className="pressable w-full rounded-lg bg-[#0B1220] text-white py-2.5 text-sm font-medium hover:bg-[#172136] disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
           >
             <Lock className="w-4 h-4" />
             {loading ? 'Entrando...' : 'Entrar com segurança'}
@@ -86,6 +102,7 @@ export function LoginView() {
             Acesso isolado por empresa (RLS) e em conformidade com a <strong>LGPD (Lei nº 13.709/2018)</strong>.
             Este aplicativo opera em modo <strong>100% passivo</strong> e nunca dispara mensagens automáticas.
           </p>
+        </div>
         </div>
       </div>
     </div>

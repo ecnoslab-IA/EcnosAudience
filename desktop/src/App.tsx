@@ -15,6 +15,7 @@ import {
 import ecnosIcon from './assets/ecnos-icone.png'
 import { supabase } from './lib/supabase'
 import type { ClientRecord, ClientUserMembership, UpdateStatus } from './lib/types'
+import { LandingPage } from './components/landing/LandingPage'
 import { LoginView } from './components/LoginView'
 import { DashboardTab } from './components/DashboardTab'
 import { AuditsTab } from './components/AuditsTab'
@@ -27,6 +28,9 @@ type TabId = 'dashboard' | 'audits' | 'followup' | 'briefing' | 'whatsapp'
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(false)
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/',
+  )
   const [memberships, setMemberships] = useState<ClientUserMembership[]>([])
   const [clients, setClients] = useState<ClientRecord[]>([])
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null)
@@ -92,8 +96,30 @@ export default function App() {
     setLoadingWorkspace(false)
   }
 
+  const isElectron = typeof window !== 'undefined' && Boolean(window.ecnosDesktop)
+
+  function navigate(to: string) {
+    if (typeof window === 'undefined') return
+    if (window.location.pathname !== to) {
+      window.history.pushState(null, '', to)
+    }
+    setPathname(to)
+    window.scrollTo({ top: 0 })
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onPopState = () => setPathname(window.location.pathname)
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
   useEffect(() => {
     if (session?.user) {
+      if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+        window.history.replaceState(null, '', '/')
+        setPathname('/')
+      }
       void loadWorkspace()
     } else {
       setMemberships([])
@@ -104,14 +130,17 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2] text-sm text-[#525B6C]">
         Inicializando EcnosAudience...
       </div>
     )
   }
 
   if (!session) {
-    return <LoginView />
+    if (isElectron || pathname === '/login') {
+      return <LoginView onBackToLanding={isElectron ? undefined : () => navigate('/')} />
+    }
+    return <LandingPage onGoToLogin={() => navigate('/login')} />
   }
 
   const isAdmin = memberships.some(m => m.role === 'admin')
