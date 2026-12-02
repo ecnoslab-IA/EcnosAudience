@@ -17,6 +17,15 @@ const ORIGIN_PILL: Record<AcquisitionChannel, { label: string; className: string
   organico: { label: 'Orgânico / Direto', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
 }
 
+function getFunnelStageBadgeClass(stage: string): string {
+  const normalized = stage.trim()
+  if (normalized.startsWith('4.')) return 'bg-emerald-50 text-emerald-800 border-emerald-200'
+  if (normalized.startsWith('3.')) return 'bg-amber-50 text-amber-800 border-amber-200'
+  if (normalized.startsWith('2.')) return 'bg-sky-50 text-sky-700 border-sky-200'
+  if (normalized.startsWith('1.')) return 'bg-slate-100 text-slate-600 border-slate-200'
+  return 'bg-slate-100 text-slate-800 border-slate-200'
+}
+
 export function ExecutiveReportView({
   clientName,
   periodStart,
@@ -48,9 +57,9 @@ export function ExecutiveReportView({
       dotColor: 'bg-sky-500',
     },
     {
-      label: 'TEVE INTERESSE',
-      value: data.kpis.showedInterestCount,
-      detail: data.kpis.showedInterestDetail,
+      label: data.kpis.qualifiedIntentLabel?.trim() || 'INTENÇÃO REAL',
+      value: data.kpis.qualifiedIntentCount ?? data.kpis.showedInterestCount ?? 0,
+      detail: data.kpis.qualifiedIntentDetail ?? data.kpis.showedInterestDetail ?? '',
       dotColor: 'bg-amber-500',
     },
     {
@@ -147,6 +156,9 @@ export function ExecutiveReportView({
                   </div>
                 )
               })}
+              <p className="pt-1 text-[11px] text-slate-500">
+                Etapa 2: diálogo e dúvidas (local, preço, rotina) · Etapa 3: intenção explícita de agendar ou contratar
+              </p>
             </div>
 
             {/* Engajamento por Canal */}
@@ -314,7 +326,9 @@ export function ExecutiveReportView({
                       </span>
                     </td>
                     <td className="px-3 py-3">
-                      <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800">
+                      <span
+                        className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${getFunnelStageBadgeClass(lead.funnelStage)}`}
+                      >
                         {lead.funnelStage}
                       </span>
                     </td>

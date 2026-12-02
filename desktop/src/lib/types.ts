@@ -78,8 +78,11 @@ export type ExecutiveReportData = {
     metaAdsDetail: string
     flowedCount: number
     flowedDetail: string
-    showedInterestCount: number
-    showedInterestDetail: string
+    qualifiedIntentLabel?: string
+    qualifiedIntentCount?: number
+    qualifiedIntentDetail?: string
+    showedInterestCount?: number
+    showedInterestDetail?: string
     convertedCount: number
     convertedDetail: string
   }

@@ -31,15 +31,83 @@ type AuditInput = {
   }[]
 }
 
+function normalizeAndValidateExecutiveReport(
+  highlights: Record<string, unknown> | undefined,
+): { normalizedHighlights: Record<string, unknown>; warnings: string[] } {
+  const base = highlights && typeof highlights === 'object' ? { ...highlights } : {}
+  const warnings: string[] = []
+  const rawEr = base.executiveReport
+  if (!rawEr || typeof rawEr !== 'object') {
+    return { normalizedHighlights: base, warnings }
+  }
+
+  const er = { ...(rawEr as Record<string, unknown>) }
+
+  if (er.kpis && typeof er.kpis === 'object') {
+    const kpis = { ...(er.kpis as Record<string, unknown>) }
+    if (kpis.qualifiedIntentCount !== undefined && kpis.showedInterestCount === undefined) {
+      kpis.showedInterestCount = kpis.qualifiedIntentCount
+    } else if (kpis.showedInterestCount !== undefined && kpis.qualifiedIntentCount === undefined) {
+      kpis.qualifiedIntentCount = kpis.showedInterestCount
+    }
+
+    if (kpis.qualifiedIntentDetail !== undefined && kpis.showedInterestDetail === undefined) {
+      kpis.showedInterestDetail = kpis.qualifiedIntentDetail
+    } else if (kpis.showedInterestDetail !== undefined && kpis.qualifiedIntentDetail === undefined) {
+      kpis.qualifiedIntentDetail = kpis.showedInterestDetail
+    }
+
+    er.kpis = kpis
+  }
+
+  if (Array.isArray(er.funnel)) {
+    const steps = [...er.funnel]
+      .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+      .sort((a, b) => Number(a.step ?? 0) - Number(b.step ?? 0))
+
+    for (let i = 1; i < steps.length; i += 1) {
+      const prev = Number(steps[i - 1]?.count ?? 0)
+      const curr = Number(steps[i]?.count ?? 0)
+      if (Number.isFinite(prev) && Number.isFinite(curr) && curr > prev) {
+        warnings.push(
+          `Funil não monotônico: etapa ${String(steps[i]?.step ?? i + 1)} (${curr}) maior que etapa ${String(steps[i - 1]?.step ?? i)} (${prev}).`,
+        )
+      }
+    }
+  }
+
+  if (Array.isArray(er.leadDetails)) {
+    const legacyStages = er.leadDetails.filter(
+      (lead): lead is Record<string, unknown> =>
+        Boolean(
+          lead &&
+            typeof lead === 'object' &&
+            typeof (lead as Record<string, unknown>).funnelStage === 'string' &&
+            /teve\s+interesse/i.test(String((lead as Record<string, unknown>).funnelStage)),
+        ),
+    )
+    if (legacyStages.length > 0) {
+      warnings.push(
+        `${legacyStages.length} lead(s) em leadDetails ainda usam rótulo legado "Teve interesse"; prefira "2. Tirou dúvidas" ou "3. Intenção de agendar / contratar".`,
+      )
+    }
+  }
+
+  base.executiveReport = er
+  return { normalizedHighlights: base, warnings }
+}
+
 async function main() {
   const clientSlug = getArg('--client')
   const filePath = getArg('--file')
+  const replaceLatest = process.argv.includes('--replace-latest')
   if (!clientSlug || !filePath) {
-    throw new Error('Uso: npm run publish:audit -- --client <slug> --file <audit-result.json>')
+    throw new Error('Uso: npm run publish:audit -- --client <slug> --file <audit-result.json> [--replace-latest]')
   }
 
   const raw = await readFile(filePath, 'utf8')
   const payload = JSON.parse(raw) as AuditInput
+  const { normalizedHighlights, warnings } = normalizeAndValidateExecutiveReport(payload.highlights)
 
   const supabase = createAdminSupabase()
   const { data: client, error: clientErr } = await supabase
@@ -70,22 +138,63 @@ async function main() {
     updatedConversations += 1
   }
 
-  const { data: report, error: repErr } = await supabase
-    .from('audit_reports')
-    .insert({
-      client_id: client.id,
-      period_type: payload.period_type,
-      period_start: payload.period_start,
-      period_end: payload.period_end,
-      metrics: payload.metrics ?? {},
-      objections: payload.objections ?? [],
-      highlights: payload.highlights ?? {},
-      markdown_content: payload.markdown_content,
-    })
-    .select('id,created_at')
-    .single()
+  let report: { id: string; created_at: string } | null = null
+  let mode: 'updated' | 'inserted' = 'inserted'
 
-  if (repErr) throw repErr
+  if (replaceLatest) {
+    const { data: existingReport, error: findErr } = await supabase
+      .from('audit_reports')
+      .select('id')
+      .eq('client_id', client.id)
+      .eq('period_start', payload.period_start)
+      .eq('period_end', payload.period_end)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (findErr) throw findErr
+
+    if (existingReport) {
+      const { data: updatedReport, error: updErr } = await supabase
+        .from('audit_reports')
+        .update({
+          period_type: payload.period_type,
+          metrics: payload.metrics ?? {},
+          objections: payload.objections ?? [],
+          highlights: normalizedHighlights,
+          markdown_content: payload.markdown_content,
+        })
+        .eq('id', existingReport.id)
+        .eq('client_id', client.id)
+        .select('id,created_at')
+        .single()
+
+      if (updErr) throw updErr
+      report = updatedReport
+      mode = 'updated'
+    }
+  }
+
+  if (!report) {
+    const { data: insertedReport, error: repErr } = await supabase
+      .from('audit_reports')
+      .insert({
+        client_id: client.id,
+        period_type: payload.period_type,
+        period_start: payload.period_start,
+        period_end: payload.period_end,
+        metrics: payload.metrics ?? {},
+        objections: payload.objections ?? [],
+        highlights: normalizedHighlights,
+        markdown_content: payload.markdown_content,
+      })
+      .select('id,created_at')
+      .single()
+
+    if (repErr) throw repErr
+    report = insertedReport
+    mode = 'inserted'
+  }
 
   // Upsert das recomendações isoladas por client_id (memória anti-repetição)
   let upsertedRecommendations = 0
@@ -143,10 +252,12 @@ async function main() {
       {
         ok: true,
         clientSlug,
+        mode,
         reportId: report.id,
         createdAt: report.created_at,
         updatedConversations,
         upsertedRecommendations,
+        warnings,
       },
       null,
       2,

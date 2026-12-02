@@ -50,11 +50,30 @@ Analise o JSON `outputs/<slug>-audit.json` cobrindo obrigatoriamente **6 dimens�
      - Aplicou bem → atualize `status: "aplicada"` ou `"resolvida"` com evidência real.
      - Ainda não aplicou → mantenha `status: "pendente"` (ou `"ignorada"` se já passou de 2 ciclos sem ação) e liste na seção **"Acompanhamento de Pedidos Anteriores"** sem duplicar como sugestão nova.
    - Só crie novos `slugKey` em `recommendations` para gargalos ou melhorias realmente **novos** (não presentes em `previousRecommendations`).
-6. **Classificação por Conversa (para o `followup-resgate` das 23:30 BRT):**
+6. **Classificação por Conversa — Régua Rígida das 4 Etapas do Funil (Anti-Inflação):**
    - `isCommercialLead`: `true` / `false`
    - `contactStatus`: `nao_contatar` | `pausa` | `encerrado` | `ativo`
    - `temperature`: `quente` | `morno` | `frio` | `descartado`
-   - `funnelStage`: etapa real do funil daquela operação.
+   - `funnelStage`: etapa real do funil daquela operação, seguindo **estritamente** os critérios objetivos abaixo (proibido usar o termo vago `"Teve interesse"`):
+     1. **`1. Apenas contato`** (no funil: `1. Entraram em contato`, `funnelStage` no banco: `sem_resposta`):
+        - `conversationFlowed === false` — lead enviou apenas a saudação automática do anúncio ou 1 única mensagem inicial sem voltar a interagir.
+     2. **`2. Tirou dúvidas`** (no funil: `2. Fluiu conversa (Tirou dúvidas)`, `funnelStage` no banco: `triagem` | `orcamento_enviado` | `pausa_sem_prazo` | `perdido`):
+        - `conversationFlowed === true`, houve diálogo real, **mas ficou apenas na esfera informativa/exploratória** sem manifestar intenção explícita de avançar para o objetivo comercial.
+        - **Explicitamente NÃO sobem para Etapa 3:** quem só perguntou endereço/bairro/horário de funcionamento; quem só perguntou preço genérico e sumiu após receber tabela; quem respondeu triagem básica (modalidade/objetivo) mas ignorou o convite de agendamento/fechamento; quem adiou sem compromisso ("estou sem tempo", "depois eu vejo", "logo logo vou aí"); e quem descartou por distância/perfil/preço.
+     3. **`3. Intenção de agendar`** (quando o objetivo da operação for agendamento/visita/aula) ou **`3. Intenção de contratar`** (quando o objetivo for venda/orçamento; padrão universal: **`3. Intenção comercial`**) — no funil: `3. Intenção de agendar` / `3. Intenção de contratar` (genérico: `3. Intenção de agendar / contratar`), `funnelStage` no banco: `agendamento` | `negociacao`:
+        - **Critério estrito (exige evidência explícita do lead nas mensagens/áudios):**
+          - Respondeu positivamente ao convite de agendar aula/visita/reunião (mesmo sem fechar dia/hora ainda); **OU**
+          - Perguntou explicitamente como agendar / pediu horários disponíveis para encaixe (ou retornou espontaneamente pedindo horários após o convite); **OU**
+          - Pediu orçamento/proposta personalizada para sua demanda específica com sinal claro de negociação/compra (plano específico, forma de pagamento, início imediato).
+        - **Regra de ouro anti-inflação:** na dúvida entre Etapa 2 e Etapa 3, classifique sempre na **Etapa 2 (`2. Tirou dúvidas`)**.
+     4. **`4. Agendou / Converteu`** (no funil: `4. Agendou / Converteu`, `funnelStage` no banco: `convertido`):
+        - Confirmou efetivamente data/horário de visita/aula/reunião ou concluiu compra/matrícula/pagamento.
+
+   **Consistência matemática obrigatória do funil (acumulativo e monotônico: `step1 >= step2 >= step3 >= step4`):**
+   - `step1.count` = total de leads em `leadDetails` (= `kpis.totalContacts`).
+   - `step2.count` = leads em `leadDetails` nas etapas 2, 3 ou 4 (= `kpis.flowedCount`).
+   - `step3.count` = leads em `leadDetails` nas etapas 3 ou 4 (= `kpis.qualifiedIntentCount`).
+   - `step4.count` = leads em `leadDetails` na etapa 4 (= `kpis.convertedCount`).
 
 ## Passo 4 — Publicar Auditoria, Recomendações e Relatório Executivo Visual
 Grave `outputs/<slug>-audit-result.json` contendo:
@@ -67,14 +86,14 @@ Grave `outputs/<slug>-audit-result.json` contendo:
   - `executiveReport`: objeto estruturado que alimenta o Relatório Executivo e o PDF no App Desktop:
     - `subtitle`: ex. `"Análise de Aquisição, Conversas e Motivos de Não Fechamento"`
     - `analyzedChannelLabel`: número e instância analisada (ex. `"(62) 9697-0282 (business)"`)
-    - `kpis`: `{ totalContacts, totalContactsDetail, metaAdsCount, metaAdsDetail, flowedCount, flowedDetail, showedInterestCount, showedInterestDetail, convertedCount, convertedDetail }`
+    - `kpis`: `{ totalContacts, totalContactsDetail, metaAdsCount, metaAdsDetail, flowedCount, flowedDetail, qualifiedIntentLabel, qualifiedIntentCount, qualifiedIntentDetail, convertedCount, convertedDetail }` (`qualifiedIntentLabel`: ex. `"INTENÇÃO DE AGENDAR"` ou `"INTENÇÃO DE CONTRATAR"`, padrão `"INTENÇÃO REAL"`; opcionalmente manter `showedInterestCount` / `showedInterestDetail` espelhados por compatibilidade)
     - `dailyEntries`: array `{ label, instagramAds, facebookAds, organic, total }` (do coletor)
-    - `funnel`: array de 4 etapas `{ step, label, count, detail, color }` (`1. Entraram em contato`, `2. Fluiu conversa`, `3. Teve interesse`, `4. Agendou / Converteu`)
+    - `funnel`: array de 4 etapas `{ step, label, count, detail, color }` (`1. Entraram em contato`, `2. Fluiu conversa (Tirou dúvidas)`, `3. Intenção de agendar` ou `3. Intenção de contratar` / `3. Intenção de agendar / contratar`, `4. Agendou / Converteu`)
     - `channelEngagement`: array `{ channel, label, total, flowed, ratePct }` (`Instagram Ads`, `Facebook Ads`, `Entrada Direta`)
     - `outcomes`: array ordenado `{ label, count, pct, color }` (ex. *Sem resposta após 1ª mensagem*, *Distância / Localização*, *Valor / Orçamento*, *Agenda / Rotina / Adiou*, *Em atendimento ativo*, etc.)
     - `bottleneckXray`: `{ title, bullets: [{ label, text }] }` (Raio-X do principal gargalo citando casos reais da janela)
     - `diagnostics`: array com exatamente **4 recomendações práticas** `{ number, title, body }` (alinhadas ao anti-repetição)
-    - `leadDetails`: lista em **ordem cronológica** de cada contato comercial `{ index, entryAt, contactName, phoneOrLid, origin, funnelStage, reason, interestDetail, summary, nextAction }`
+    - `leadDetails`: lista em **ordem cronológica** de cada contato comercial `{ index, entryAt, contactName, phoneOrLid, origin, funnelStage, reason, interestDetail, summary, nextAction }` (usando os rótulos `1. Apenas contato`, `2. Tirou dúvidas`, `3. Intenção de agendar` / `3. Intenção de contratar` / `3. Intenção comercial`, `4. Agendou / Converteu`)
 - `conversationUpdates`: classificações por conversa (`isCommercialLead: false` para números internos de alerta/sistema)
 - `recommendations`: atualizações de status de `previousRecommendations` + eventuais recomendações novas (cada uma com `slugKey` estável, `category`, `title`, `recommendation`, `status`, `evidenceNotes`)
 - `markdown_content`: versão Markdown completa do mesmo Boletim Executivo.
